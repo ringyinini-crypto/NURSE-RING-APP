@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>護理管路助手 V6</title>
+    <style>
+        :root { --primary: #3498db; --bg: #f2f5f8; --danger: #e74c3c; --success: #2ecc71; --dark: #2c3e50; }
+        body { font-family: -apple-system, "Microsoft JhengHei", sans-serif; background: var(--bg); margin: 0; padding: 10px; padding-bottom: 80px; color: var(--dark); }
+        .card { background: white; border-radius: 12px; padding: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.08); margin-bottom: 15px; }
+        .header-box { border-bottom: 2px solid #eee; padding-bottom: 10px; margin-bottom: 10px; }
+        .bed-selector-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+        .bed-title { font-size: 1.4rem; font-weight: bold; color: var(--primary); }
+        
+        /* 照顧者樣式 */
+        .caregiver-title { font-size: 0.9rem; font-weight: bold; margin-bottom: 8px; display: block; }
+        .caregiver-grid { display: flex; flex-wrap: wrap; gap: 12px; background: #fafafa; padding: 10px; border-radius: 8px; border: 1px solid #eee; }
+        .cg-item { display: inline-flex; align-items: center; white-space: nowrap; font-size: 0.9rem; }
+        .cg-item input { margin-right: 6px; width: 18px; height: 18px; flex-shrink: 0; }
+
+        /* 管路輸入列 */
+        .tube-row { border-bottom: 1px dashed #ddd; padding: 12px 0; }
+        .tube-row:last-child { border: none; }
+        select, input { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; box-sizing: border-box; background: #fff; margin-top: 5px; }
+        .remark-input { font-size: 0.85rem; border-color: #eee; margin-top: 4px; }
+        .sub-menu { margin-top: 8px; padding-left: 12px; border-left: 3px solid var(--primary); }
+        
+        /* 狀態顯示 */
+        .date-display { font-size: 0.9rem; margin-top: 6px; font-weight: bold; }
+        .expired { color: var(--danger) !important; }
+
+        /* 按鈕 */
+        .btn-add { background: var(--success); color: white; border: none; border-radius: 50%; width: 45px; height: 45px; font-size: 1.8rem; cursor: pointer; margin: 10px auto; display: block; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .nav-box { display: flex; gap: 10px; margin-top: 15px; }
+        .nav-btn { flex: 1; padding: 12px; border-radius: 8px; border: none; background: var(--primary); color: white; font-size: 1.1rem; font-weight: bold; }
+        .btn-finish { background: #e67e22; width: 100%; padding: 15px; border-radius: 8px; border: none; color: white; font-size: 1.2rem; font-weight: bold; margin-top: 15px; }
+
+        /* 統整表表格 */
+        .summary-card { padding: 10px; margin-bottom: 20px; }
+        .table-header { display: flex; justify-content: space-between; align-items: center; background: var(--dark); color: white; padding: 8px 12px; border-radius: 8px 8px 0 0; }
+        table { width: 100%; border-collapse: collapse; background: white; border: 1px solid #ddd; }
+        th, td { border: 1px solid #ddd; padding: 8px; text-align: left; font-size: 0.85rem; }
+        th { background: #f8f9fa; color: #555; }
+        .remark-text { font-size: 0.75rem; color: #777; display: block; }
+        .edit-btn { background: #fff; border: none; border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 1rem; }
+    </style>
+</head>
+<body>
+
+<div id="edit-screen">
+    <div class="card">
+        <div class="header-box">
+            <div class="bed-selector-row">
+                <div class="bed-title">床位：
+                    <select id="bedSelector" style="width: auto; border: none; font-size: 1.4rem;" onchange="changeBed(this.value)"></select>
+                </div>
+                <div id="bedProgress" style="font-size: 0.8rem; color: #888;"></div>
+            </div>
+            
+            <span class="caregiver-title">👥 照護者複選：</span>
+            <div class="caregiver-grid" id="caregiverGroup">
+                <label class="cg-item"><input type="checkbox" value="配偶">配偶</label>
+                <label class="cg-item"><input type="checkbox" value="子女">子女</label>
+                <label class="cg-item"><input type="checkbox" value="親戚">親戚</label>
+                <label class="cg-item"><input type="checkbox" value="外籍照服員">外籍照服員</label>
+                <label class="cg-item"><input type="checkbox" value="特別護理師">特別護理師</label>
+            </div>
+        </div>
+
+        <div id="tubeList"></div>
+        <button class="btn-add" onclick="addRow()">+</button>
+    </div>
+
+    <div class="nav-box">
+        <button class="nav-btn" onclick="moveBed(-1)">← 上一床</button>
+        <button class="nav-btn" onclick="moveBed(1)">下一床 →</button>
+    </div>
+    <button class="btn-finish" onclick="renderSummary()">🔚 生成全床位統整清單</button>
+</div>
+
+<div id="summary-screen" style="display:none;">
+    <h2 style="text-align:center;">📋 護理管路統整清單</h2>
+    <div id="summaryOutput"></div>
+    <button class="btn-finish" style="background: #34495e;" onclick="backToEdit()">返回編輯介面</button>
+</div>
+
+<script>
+    const beds = [1011, 1021, 1031, 1061, 1071, 1101, 1111, 1121, 1131, 1151, 1161, 1171, 1181, 1191, 1201, 1211, 1221, 1231, 1251, 1261];
+    let currentIndex = 0;
+    let allData = {}; // { bed: { caregivers: [], tubes: [] } }
+
+    const tubeConfig = {
+        'Blood': [
+            { name: "R't IC", d: 4 }, { name: "L't IC", d: 4 },
+            { name: "Bag", d: 4, remark: true }, { name: "Set", d: 4, remark: true },
+            { name: "Pump Set", d: 4, remark: true }, { name: "Pump Bag", d: 4, remark: true },
+            { name: "PICC", sub: ['R\'t', 'L\'t'], sub2: ['紗布', 'OP-site'] },
+            { name: "CVC", sub: ['Neck', 'Femoral'], sub2: ['R\'t', 'L\'t'], sub3: ['紗布', 'OP-site'] },
+            { name: "P-cath", sub: ['R\'t', 'L\'t'], sub2: ['紗布', 'OP-site'] },
+            { name: "Port-A", sub: ['Neck', 'Femoral'], sub2: ['R\'t', 'L\'t'], d: 7 }
+        ],
+        'O2': [
+            { name: "Ambu", d: 7 }, { name: "潮濕瓶", d: 7 }, { name: "蒸餾水", d: 1 },
+            { name: "Chest Bottle", sub: ['normal', 'bloody'] },
+            { name: "外科接管&抽痰沖洗瓶", spec: "sat" },
+            { name: "氣切&Shiley", d: 30 }
+        ],
+        'Other': [
+            { name: "傷口引流袋&小腿尿袋", sub: ['左胸', '右胸', '左大腿', '右大腿', '腰椎', '左小腿', '右小腿', '左足背', '右足背', '左膝', '右膝', '腹部(左上)', '腹部(右上)', '腹部(左下)', '腹部(右下)'], d: 7 },
+            { name: "Urine-bag", d: 14 }, { name: "Feeding-bag", d: 3 }
+        ]
+    };
+
+    function init() {
+        const sel = document.getElementById('bedSelector');
+        beds.forEach(b => sel.add(new Option(b, b)));
+        loadBed();
+    }
+
+    function loadBed() {
+        const bed = beds[currentIndex];
+        document.getElementById('bedSelector').value = bed;
+        document.getElementById('bedProgress').innerText = `${currentIndex + 1} / ${beds.length}`;
+        
+        // Reset checkboxes
+        document.querySelectorAll('#caregiverGroup input').forEach(i => i.checked = false);
+        const container = document.getElementById('tubeList');
+        container.innerHTML = '';
+
+        if (allData[bed]) {
+            allData[bed].caregivers.forEach(c => {
+                const el = document.querySelector(`#caregiverGroup input[value="${c}"]`);
+                if(el) el.checked = true;
+            });
+            allData[bed].tubes.forEach(t => addRow(t));
+        } else {
+            addRow();
+        }
+    }
+
+    function addRow(saved = null) {
+        const container = document.getElementById('tubeList');
+        const div = document.createElement('div');
+        div.className = 'tube-row';
+        
+        let options = '<option value="">--選擇管路--</option>';
+        for (let cat in tubeConfig) {
+            options += `<optgroup label="${cat}">`;
+            tubeConfig[cat].forEach(t => {
+                options += `<option value="${t.name}" ${saved && saved.name === t.name ? 'selected' : ''}>${t.name}</option>`;
+            });
+            options += `</optgroup>`;
+        }
+
+        div.innerHTML = `
+            <select class="main-type" onchange="updateSub(this)">${options}</select>
+            <div class="sub-container"></div>
+            <div class="date-container" style="margin-top:8px; display:none;">
+                <label style="font-size:0.75rem;" class="date-label">日期：</label>
+                <input type="date" class="date-start" onchange="refreshExpiry(this)">
+                <div class="cvc-extra-date" style="display:none;">
+                    <label style="font-size:0.75rem;">換藥日：</label>
+                    <input type="date" class="date-dress" onchange="refreshExpiry(this)">
+                </div>
+                <div class="date-display"></div>
+            </div>
+            <div class="remark-container"></div>
+        `;
+        container.appendChild(div);
+        if(saved) updateSub(div.querySelector('.main-type'), saved);
+    }
+
+    function updateSub(sel, saved = null) {
+        const row = sel.closest('.tube-row');
+        const val = sel.value;
+        const subArea = row.querySelector('.sub-container');
+        const dateArea = row.querySelector('.date-container');
+        const remarkArea = row.querySelector('.remark-container');
+        subArea.innerHTML = ''; remarkArea.innerHTML = '';
+        dateArea.style.display = val ? 'block' : 'none';
+
+        if(!val) return;
+
+        let config;
+        for(let c in tubeConfig) {
+            let found = tubeConfig[c].find(t => t.name === val);
+            if(found) { config = found; break; }
+        }
+
+        if(config.remark) {
+            remarkArea.innerHTML = `<input type="text" class="remark-input" placeholder="備註..." value="${saved?.remark || ''}" onchange="refreshExpiry(this)">`;
+        }
+
+        if(config.sub || config.name === 'CVC' || config.name === 'Chest Bottle') {
+            let html = '<div class="sub-menu">';
+            const createSel = (list, cls, sVal) => `<select class="${cls}" onchange="refreshExpiry(this)">${list.map(i => `<option value="${i}" ${sVal===i?'selected':''}>${i}</option>`).join('')}</select>`;
+            
+            if(config.name === 'CVC') {
+                html += createSel(config.sub, 's1', saved?.s1) + createSel(config.sub2, 's2', saved?.s2) + createSel(config.sub3, 's3', saved?.s3);
+                row.querySelector('.date-label').innerText = "放置日：";
+                row.querySelector('.cvc-extra-date').style.display = 'block';
+            } else if(config.name === 'PICC' || config.name === 'P-cath') {
+                html += createSel(config.sub, 's1', saved?.s1) + createSel(config.sub2, 's2', saved?.s2);
+            } else if(config.name === 'Port-A') {
+                html += createSel(config.sub, 's1', saved?.s1) + createSel(config.sub2, 's2', saved?.s2);
+            } else if(config.name === 'Chest Bottle') {
+                html += createSel(config.sub, 's1', saved?.s1);
+            } else if(config.sub) {
+                html += createSel(config.sub, 's1', saved?.s1);
+            }
+            subArea.innerHTML = html + '</div>';
+        }
+
+        row.querySelector('.date-start').value = saved?.dateStart || new Date().toISOString().split('T')[0];
+        if(saved?.dateDress) row.querySelector('.date-dress').value = saved.dateDress;
+        refreshExpiry(sel);
+    }
+
+    function getEmoji(d) {
+        return ['7️⃣','1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣'][d.getDay()];
+    }
+
+    function refreshExpiry(el) {
+        const row = el.closest('.tube-row');
+        const val = row.querySelector('.main-type').value;
+        const dStart = new Date(row.querySelector('.date-start').value);
+        const display = row.querySelector('.date-display');
+        const today = new Date(); today.setHours(0,0,0,0);
+
+        let config;
+        for(let c in tubeConfig) {
+            let found = tubeConfig[c].find(t => t.name === val);
+            if(found) { config = found; break; }
+        }
+
+        const fmt = (d, label = "") => {
+            const isExp = d <= today;
+            return `<span class="${isExp ? 'expired' : ''}">${label}${d.toLocaleDateString()} ${getEmoji(d)}</span>`;
+        };
+
+        if(val === 'CVC') {
+            const s1 = row.querySelector('.s1').value;
+            const s3 = row.querySelector('.s3').value;
+            const dDress = new Date(row.querySelector('.date-dress').value || row.querySelector('.date-start').value);
+            
+            let tExp = new Date(dStart); tExp.setDate(dStart.getDate() + (s1 === 'Neck' ? 14 : 7));
+            let dExp = new Date(dDress); dExp.setDate(dDress.getDate() + (s3 === '紗布' ? 2 : 7));
+            display.innerHTML = `管路到期：${fmt(tExp)}<br>換藥到期：${fmt(dExp)}`;
+        } else if(val === 'PICC' || val === 'P-cath') {
+            const s2 = row.querySelector('.s2').value;
+            let dExp = new Date(dStart); dExp.setDate(dStart.getDate() + (s2 === '紗布' ? 2 : 7));
+            display.innerHTML = `下次換藥：${fmt(dExp)}`;
+        } else if(val === 'Chest Bottle') {
+            const s1 = row.querySelector('.s1').value;
+            let dExp = new Date(dStart); dExp.setDate(dStart.getDate() + (s1 === 'normal' ? 3 : 1));
+            display.innerHTML = `到期：${fmt(dExp)}`;
+        } else if(config.spec === 'sat') {
+            let dExp = new Date(dStart); dExp.setDate(dStart.getDate() + (6 - dStart.getDay() + 7) % 7);
+            if(dStart.getDay() === 6) dExp.setDate(dExp.getDate() + 7);
+            display.innerHTML = `到期：${fmt(dExp)}`;
+        } else {
+            let dExp = new Date(dStart);
+            if(config.d) dExp.setDate(dStart.getDate() + config.d);
+            display.innerHTML = `到期：${fmt(dExp)}`;
+        }
+    }
+
+    function save() {
+        const bed = beds[currentIndex];
+        const caregivers = Array.from(document.querySelectorAll('#caregiverGroup input:checked')).map(i => i.value);
+        const tubes = Array.from(document.querySelectorAll('.tube-row')).map(row => {
+            const name = row.querySelector('.main-type').value;
+            if(!name) return null;
+            return {
+                name,
+                dateStart: row.querySelector('.date-start').value,
+                dateDress: row.querySelector('.date-dress')?.value,
+                s1: row.querySelector('.s1')?.value,
+                s2: row.querySelector('.s2')?.value,
+                s3: row.querySelector('.s3')?.value,
+                remark: row.querySelector('.remark-input')?.value,
+                displayHtml: row.querySelector('.date-display').innerHTML
+            };
+        }).filter(t => t);
+        allData[bed] = { caregivers, tubes };
+    }
+
+    function changeBed(val) { save(); currentIndex = beds.indexOf(parseInt(val)); loadBed(); }
+    function moveBed(dir) { save(); let n = currentIndex + dir; if(n>=0 && n<beds.length){ currentIndex = n; loadBed(); } }
+
+    function renderSummary() {
+        save();
+        document.getElementById('edit-screen').style.display = 'none';
+        document.getElementById('summary-screen').style.display = 'block';
+        const out = document.getElementById('summaryOutput');
+        out.innerHTML = '';
+
+        beds.forEach(bed => {
+            const data = allData[bed];
+            if(!data || data.tubes.length === 0) return;
+
+            const div = document.createElement('div');
+            div.className = 'card summary-card';
+            let html = `<div class="table-header"><span>${bed}床</span><button class="edit-btn" onclick="quickEdit(${bed})">✏️</button></div>`;
+            html += `<div style="font-size:0.8rem; padding:5px;">照顧者：${data.caregivers.join(', ') || '無'}</div>`;
+            html += `<table><tr><th>管路項目</th><th>細節/置入日</th><th>到期/換藥日</th></tr>`;
+            data.tubes.forEach(t => {
+                let detail = t.dateStart;
+                if(t.s1) detail = `${t.s1} ${t.s2||''} ${t.s3||''}<br>${t.dateStart}`;
+                if(t.remark) detail += `<br><span class="remark-text">(${t.remark})</span>`;
+                html += `<tr><td>${t.name}</td><td>${detail}</td><td>${t.displayHtml}</td></tr>`;
+            });
+            div.innerHTML = html + `</table>`;
+            out.appendChild(div);
+        });
+    }
+
+    function quickEdit(bed) {
+        currentIndex = beds.indexOf(bed);
+        backToEdit();
+        loadBed();
+    }
+
+    function backToEdit() {
+        document.getElementById('summary-screen').style.display = 'none';
+        document.getElementById('edit-screen').style.display = 'block';
+    }
+
+    init();
+</script>
+
+</body>
+</html>
